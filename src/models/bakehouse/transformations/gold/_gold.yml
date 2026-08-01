@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: gold_daily_sales_by_franchise
+    description: "Revenue, orders and average ticket per franchise per day."
+    columns:
+      - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+
+  - name: gold_sales_by_product
+    description: "Product mix: revenue, units, orders."
+    columns:
+      - name: product
+        data_tests: [unique, not_null]
+
+  - name: gold_franchise_performance
+    description: "Per-franchise scorecard with geography (city, country, lat, long)."
+    columns:
+      - name: franchise_id
+        data_tests: [unique, not_null]
+      - name: latitude
+        data_tests: [not_null]
+      - name: longitude
+        data_tests: [not_null]
+
+  - name: gold_sales_by_country
+    description: "Revenue, orders, average ticket per country."
+    columns:
+      - name: country
+        data_tests: [unique, not_null]
+
+  - name: gold_top_customers
+    description: "Customers ranked by lifetime revenue."
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+
+  - name: gold_sentiment_by_franchise
+    description: "Review sentiment counts per franchise."
+    columns:
+      - name: franchise_id
+        data_tests: [unique, not_null]

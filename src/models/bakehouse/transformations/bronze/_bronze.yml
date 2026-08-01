@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: bronze_transactions
+    description: "Raw sales transactions with ingestion metadata."
+    columns:
+      - name: transactionID
+        description: "Transaction primary key."
+        data_tests: [unique, not_null]
+      - name: franchiseID
+        data_tests: [not_null]
+      - name: customerID
+        data_tests: [not_null]
+
+  - name: bronze_franchises
+    description: "Raw franchises with ingestion metadata."
+    columns:
+      - name: franchiseID
+        data_tests: [unique, not_null]
+
+  - name: bronze_customers
+    description: "Raw customers with ingestion metadata."
+    columns:
+      - name: customerID
+        data_tests: [unique, not_null]
+
+  - name: bronze_suppliers
+    description: "Raw suppliers with ingestion metadata."
+    columns:
+      - name: supplierID
+        data_tests: [unique, not_null]
+
+  - name: bronze_reviews
+    description: "Raw customer reviews with ingestion metadata."
+    columns:
+      - name: new_id
+        data_tests: [unique, not_null]
+      - name: franchiseID
+        data_tests: [not_null]

@@ -1,0 +1,15 @@
+version: 2
+
+# Read-only source. Never written to. The bakehouse sample lives in the fixed
+# `samples` catalog (not the medallion catalog), so it is referenced directly.
+sources:
+  - name: bakehouse
+    catalog: samples
+    schema: bakehouse
+    description: "Read-only Bakehouse sample data. Source of the bronze layer."
+    tables:
+      - name: sales_transactions
+      - name: sales_franchises
+      - name: sales_customers
+      - name: sales_suppliers
+      - name: media_customer_reviews

@@ -1,0 +1,77 @@
+version: 2
+
+# Tests here are the silver-layer quality expectations, enforced on every run
+# by `dbt test`. Country conformance and referential integrity are checked
+# explicitly because they are the transforms most likely to silently break.
+models:
+  - name: silver_customers
+    description: "Cleaned, conformed customers."
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: country
+        description: "Standardized country name (USA -> United States)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['United States', 'Japan', 'Australia']
+
+  - name: silver_franchises
+    description: "Cleaned, conformed franchises."
+    columns:
+      - name: franchise_id
+        data_tests: [unique, not_null]
+      - name: country
+        description: "Standardized country name (US -> United States)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['United States', 'Australia', 'Canada', 'France', 'Germany', 'Italy', 'Japan', 'Netherlands', 'Sweden']
+      - name: latitude
+        data_tests: [not_null]
+      - name: longitude
+        data_tests: [not_null]
+
+  - name: silver_transactions
+    description: "Typed, date-derived, franchise- and customer-enriched sales."
+    columns:
+      - name: transaction_id
+        data_tests: [unique, not_null]
+      - name: franchise_id
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('silver_franchises')
+              field: franchise_id
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('silver_customers')
+              field: customer_id
+      - name: total_price
+        description: "Line revenue. Must be non-negative."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+      - name: payment_method
+        data_tests: [not_null]
+
+  - name: silver_reviews_sentiment
+    description: "Reviews scored by ai_analyze_sentiment."
+    columns:
+      - name: review_id
+        data_tests: [unique, not_null]
+      - name: franchise_id
+        data_tests:
+          - relationships:
+              to: ref('silver_franchises')
+              field: franchise_id
+      - name: sentiment
+        description: "positive / negative / neutral / mixed."
+        data_tests:
+          - accepted_values:
+              values: ['positive', 'negative', 'neutral', 'mixed']
+              config:
+                severity: warn

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "databricks": {
+      "command": "/path/to/ai-dev-kit/.venv/bin/python",
+      "args": ["/path/to/ai-dev-kit/databricks-mcp-server/run_server.py"],
+      "env": {"DATABRICKS_CONFIG_PROFILE": "your-profile"},
+      "defer_loading": true
+    }
+  }
+}
