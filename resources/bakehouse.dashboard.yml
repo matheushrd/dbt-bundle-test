@@ -1,0 +1,10 @@
+# AI/BI (Lakeview) dashboard over the gold marts. Queries use ${var.catalog}
+# so the catalog stays out of the file — the bundle target decides it.
+resources:
+  dashboards:
+    bakehouse_overview:
+      display_name: Bakehouse Overview
+      warehouse_id: 34fe496b3eb8dd5d
+      file_path: ../src/dashboards/bakehouse.lvdash.json
+      # Catalog injected here, not written in the .lvdash.json queries.
+      dataset_catalog: ${var.catalog}

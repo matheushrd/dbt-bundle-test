@@ -1,9 +1,9 @@
-name: 'dbt-bundle-test'
+name: 'dbt_bundle_test'
 version: '1.0.0'
 config-version: 2
 
 # This setting configures which "profile" dbt uses for this project.
-profile: 'dbt-bundle-test'
+profile: 'dbt_bundle_test'
 
 # These configurations specify where dbt should look for different types of files.
 # For Declarative Automation Bundles, we put everything in src, as you may have
@@ -32,7 +32,7 @@ vars:
 # The generate_schema_name macro (src/macros) uses the schema name verbatim, so
 # the layer IS the schema: bronze.customers, never default_bronze.customers.
 models:
-  dbt-bundle-test:
+  dbt_bundle_test:
     bakehouse:
       transformations:
         bronze:

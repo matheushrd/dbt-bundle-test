@@ -26,18 +26,9 @@ variables:
 # Deployment targets.
 targets:
   dev:
-    # The default target uses 'mode: development' to create a development copy.
-    # - Deployed resources get prefixed with '[dev my_user_name]'
-    # - Any job schedules and triggers are paused by default.
-    # See also https://docs.databricks.com/dev-tools/bundles/deployment-modes.html.
-    mode: development
     default: true
     workspace:
       host: https://dbc-2a51bbea-05c9.cloud.databricks.com
-    # Dev isolation comes from the separate catalog (bakehouse_dev), so the
-    # schema names stay exactly bronze/silver/gold — no [dev user] prefix.
-    presets:
-      name_prefix: ''
     variables:
       catalog: bakehouse_dev
 

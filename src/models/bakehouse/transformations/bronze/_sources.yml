@@ -1,15 +1,41 @@
 version: 2
 
-# Read-only source. Never written to. The bakehouse sample lives in the fixed
-# `samples` catalog (not the medallion catalog), so it is referenced directly.
 sources:
   - name: bakehouse
     catalog: samples
     schema: bakehouse
     description: "Read-only Bakehouse sample data. Source of the bronze layer."
+    freshness:
+      warn_after: {count: 7, period: day}
+    loaded_at_field: dateTime
     tables:
       - name: sales_transactions
+        description: "Raw transactions table from samples."
+        freshness:
+          warn_after: {count: 365, period: day}
+        loaded_at_field: dateTime
+        columns:
+          - name: transactionID
+            data_tests: [not_null]
+          - name: dateTime
+            data_tests: [not_null]
       - name: sales_franchises
+        description: "Raw franchises table from samples."
+        columns:
+          - name: franchiseID
+            data_tests: [not_null]
       - name: sales_customers
+        description: "Raw customers table from samples."
+        columns:
+          - name: customerID
+            data_tests: [not_null]
       - name: sales_suppliers
+        description: "Raw suppliers table from samples."
+        columns:
+          - name: supplierID
+            data_tests: [not_null]
       - name: media_customer_reviews
+        description: "Raw customer reviews table from samples."
+        columns:
+          - name: new_id
+            data_tests: [not_null]

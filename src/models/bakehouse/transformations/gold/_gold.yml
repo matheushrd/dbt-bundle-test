@@ -3,8 +3,25 @@ version: 2
 models:
   - name: gold_daily_sales_by_franchise
     description: "Revenue, orders and average ticket per franchise per day."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - transaction_date
+            - franchise_id
     columns:
+      - name: transaction_date
+        data_tests: [not_null]
+      - name: franchise_id
+        data_tests: [not_null]
       - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: orders
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: avg_ticket
         data_tests:
           - not_null
           - dbt_utils.accepted_range: {min_value: 0}
@@ -14,6 +31,18 @@ models:
     columns:
       - name: product
         data_tests: [unique, not_null]
+      - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: units
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: orders
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
 
   - name: gold_franchise_performance
     description: "Per-franchise scorecard with geography (city, country, lat, long)."
@@ -21,24 +50,68 @@ models:
       - name: franchise_id
         data_tests: [unique, not_null]
       - name: latitude
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: -90, max_value: 90}
       - name: longitude
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: -180, max_value: 180}
+      - name: orders
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
 
   - name: gold_sales_by_country
     description: "Revenue, orders, average ticket per country."
     columns:
       - name: country
-        data_tests: [unique, not_null]
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              values: ['United States', 'Australia', 'Canada', 'France', 'Germany', 'Italy', 'Japan', 'Netherlands', 'Sweden']
+      - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: orders
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
 
   - name: gold_top_customers
     description: "Customers ranked by lifetime revenue."
     columns:
       - name: customer_id
         data_tests: [unique, not_null]
+      - name: lifetime_revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
 
   - name: gold_sentiment_by_franchise
     description: "Review sentiment counts per franchise."
     columns:
       - name: franchise_id
         data_tests: [unique, not_null]
+      - name: positive
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: negative
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: neutral
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: mixed
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}

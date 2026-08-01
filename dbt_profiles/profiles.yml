@@ -1,6 +1,6 @@
 
 # This file defines dbt profiles for deployed dbt jobs.
-dbt-bundle-test:
+dbt_bundle_test:
   target: dev # default target
   outputs:
 
