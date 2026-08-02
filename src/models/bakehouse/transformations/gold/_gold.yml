@@ -27,7 +27,7 @@ models:
           - dbt_utils.accepted_range: {min_value: 0}
 
   - name: gold_sales_by_product
-    description: "Product mix: revenue, units, orders."
+    description: "Product mix: revenue, units and orders."
     columns:
       - name: product
         data_tests: [unique, not_null]
@@ -35,7 +35,7 @@ models:
         data_tests:
           - not_null
           - dbt_utils.accepted_range: {min_value: 0}
-      - name: units
+      - name: units_sold
         data_tests:
           - not_null
           - dbt_utils.accepted_range: {min_value: 0}
@@ -89,7 +89,11 @@ models:
     columns:
       - name: customer_id
         data_tests: [unique, not_null]
-      - name: lifetime_revenue
+      - name: revenue
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range: {min_value: 0}
+      - name: orders
         data_tests:
           - not_null
           - dbt_utils.accepted_range: {min_value: 0}

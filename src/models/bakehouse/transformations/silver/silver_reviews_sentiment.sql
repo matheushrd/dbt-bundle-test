@@ -1,4 +1,9 @@
-{{ config(alias='reviews_sentiment') }}
+{{ config(
+    alias='reviews_sentiment',
+    materialized='incremental',
+    unique_key='review_id',
+    incremental_strategy='merge'
+) }}
 -- Silver: reviews scored with the built-in ai_analyze_sentiment function.
 -- Returns positive / negative / neutral / mixed per review text.
 select
@@ -13,3 +18,7 @@ select
 from {{ ref('bronze_reviews') }} r
 left join {{ ref('silver_franchises') }} f
   on cast(r.franchiseID as bigint) = f.franchise_id
+
+{% if is_incremental() %}
+  where cast(r.review_date as timestamp) > (select coalesce(max(reviewed_at), timestamp '1900-01-01') from {{ this }})
+{% endif %}

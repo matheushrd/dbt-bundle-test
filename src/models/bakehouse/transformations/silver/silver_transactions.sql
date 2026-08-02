@@ -1,4 +1,9 @@
-{{ config(alias='transactions') }}
+{{ config(
+    alias='transactions',
+    materialized='incremental',
+    unique_key='transaction_id',
+    incremental_strategy='merge'
+) }}
 -- Silver: typed, date-derived, and enriched transactions.
 -- Joins franchise (name/city/country) and customer (name) onto each sale.
 with t as (
@@ -17,6 +22,14 @@ with t as (
     cast(totalPrice as decimal(12,2))  as total_price,
     lower(paymentMethod)               as payment_method
   from {{ ref('bronze_transactions') }}
+
+  {% if is_incremental() %}
+    {% if var('start_date', '') != '' %}
+      where cast(dateTime as date) >= cast('{{ var("start_date") }}' as date)
+    {% else %}
+      where cast(dateTime as timestamp) > (select coalesce(max(transacted_at), timestamp '1900-01-01') from {{ this }})
+    {% endif %}
+  {% endif %}
 )
 select
   t.*,
