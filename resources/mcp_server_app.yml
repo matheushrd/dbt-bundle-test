@@ -5,11 +5,3 @@ resources:
       name: mcp-gold-analytics-${bundle.target}
       description: "Servidor MCP seguro com Guardrails de PII e Prompt Injection para tabelas Gold"
       source_code_path: ../apps/mcp-server
-
-      env:
-        - name: DATABRICKS_HOST
-          value: "{{workspace.host}}"
-        - name: DATABRICKS_HTTP_PATH
-          value: "${var.sql_warehouse_http_path}"
-        - name: DATABRICKS_TOKEN
-          value: "{{secrets/mcp_scope/databricks_token}}"
