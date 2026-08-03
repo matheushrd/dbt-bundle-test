@@ -5,3 +5,8 @@ resources:
       name: mcp-gold-analytics-${bundle.target}
       description: "Servidor MCP seguro com Guardrails de PII e Prompt Injection para tabelas Gold"
       source_code_path: ../apps/mcp-server
+      git:
+        provider: github
+        url: https://github.com/matheushrd/dbt-bundle-test.git
+        branch: ${bundle.target}
+
