@@ -1,0 +1,112 @@
+name: CI/CD Pipeline - Dev & Prod (Terraform + DABs)
+
+on:
+  pull_request:
+    branches: [ develop, master ]
+  push:
+    branches: [ develop, master ]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+  DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  # =========================================================================
+  # AMBIENTE DE DESENVOLVIMENTO (DEV)
+  # Disparado em PRs apontando para 'develop' ou Pushes na branch 'develop'
+  # =========================================================================
+  pipeline-dev:
+    name: Pipeline (DEV)
+    runs-on: ubuntu-latest
+    if: |
+      (github.event_name == 'pull_request' && github.base_ref == 'develop') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/develop')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.7.0
+
+      - name: Setup Databricks CLI
+        uses: databricks/setup-cli@v1.8.0
+        with:
+          version: 1.1.0
+
+      # 1. Terraform (Infraestrutura DEV)
+      - name: Terraform Init (DEV)
+        run: terraform init
+        working-directory: terraform/inventories/dev
+
+      - name: Terraform Plan (DEV)
+        run: terraform plan
+        working-directory: terraform/inventories/dev
+
+      - name: Terraform Apply (DEV)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: terraform apply -auto-approve
+        working-directory: terraform/inventories/dev
+
+      # 2. Databricks Asset Bundles (Aplicação DEV - Jobs, Dashboards & MCP App)
+      - name: DABs Validate (DEV)
+        run: databricks bundle validate -t dev
+
+      - name: DABs Deploy (DEV)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: databricks bundle deploy -t dev
+
+  # =========================================================================
+  # AMBIENTE DE PRODUÇÃO (PROD)
+  # Disparado em PRs apontando para 'master' ou Pushes/Merges na branch 'master'
+  # =========================================================================
+  pipeline-prod:
+    name: Pipeline (PROD)
+    runs-on: ubuntu-latest
+    if: |
+      (github.event_name == 'pull_request' && github.base_ref == 'master') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    environment: prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.7.0
+
+      - name: Setup Databricks CLI
+        uses: databricks/setup-cli@v1.8.0
+        with:
+          version: 1.1.0
+
+      # 1. Terraform (Infraestrutura PROD)
+      - name: Terraform Init (PROD)
+        run: terraform init
+        working-directory: terraform/inventories/prod
+
+      - name: Terraform Plan (PROD)
+        run: terraform plan
+        working-directory: terraform/inventories/prod
+
+      - name: Terraform Apply (PROD)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: terraform apply -auto-approve
+        working-directory: terraform/inventories/prod
+
+      # 2. Databricks Asset Bundles (Aplicação PROD - Jobs, Dashboards & MCP App)
+      - name: DABs Validate (PROD)
+        run: databricks bundle validate -t prod
+
+      - name: DABs Deploy (PROD)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: databricks bundle deploy -t prod

@@ -22,6 +22,9 @@ variables:
     default: silver
   gold_schema:
     default: gold
+  sql_warehouse_http_path:
+    description: HTTP Path of the SQL Warehouse for the MCP server queries
+    default: /sql/1.0/warehouses/34fe496b3eb8dd5d
 
 # Deployment targets.
 targets:

@@ -13,3 +13,9 @@ target/
 dbt_packages/
 dbt_modules/
 logs/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl

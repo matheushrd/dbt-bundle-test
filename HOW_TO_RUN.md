@@ -1,232 +1,201 @@
-# 📘 Guia de Execução e Operação — Pipeline Bakehouse (dbt + DABs)
+# 📘 Guia de Execução e Operação — Pipeline Bakehouse (Terraform + DABs + dbt + MCP Server)
 
-Este documento é a documentação oficial "How-To" do projeto. Ele descreve a arquitetura do pipeline em camadas medalhão, os fluxos de execução e todos os comandos necessários para implantar, operar, testar e realizar reprocessamentos (totais e parciais) via **Databricks Asset Bundles (DABs)** e **dbt CLI**.
+Este documento é a documentação oficial "How-To" do projeto. Ele descreve a arquitetura do pipeline em camadas medalhão, a separação de responsabilidades (Infraestrutura via **Terraform**, Orquestração via **Databricks Asset Bundles / DABs**, Transformação via **dbt** e Serviços de IA via **MCP Server**), os fluxos de CI/CD no GitHub Actions e todos os comandos necessários para implantar, operar e testar o projeto.
 
 ---
 
 ## 📐 Arquitetura e Fluxogramas (Mermaid)
 
-### 1. Arquitetura da Pipeline (Medalhão & AI/BI)
+### 1. Separação de Responsabilidades (Stack Tecnológica)
 
 ```mermaid
 flowchart TD
-    subgraph ReadOnlySource["Fonte de Dados (Read-Only)"]
-        bakehouse["samples.bakehouse<br/>(sales_transactions, sales_customers,<br/>sales_franchises, sales_suppliers, media_customer_reviews)"]
+    subgraph IaC["Camada 1: Infraestrutura & Governança (Terraform)"]
+        tf_cat["Unity Catalog (bakehouse_dev / bakehouse_prod)"]
+        tf_sch["Schemas (bronze, silver, gold)"]
+        tf_wh["SQL Warehouse Serverless (sql-warehouse-bakehouse-*)"]
+        tf_grants["Permissões & Grants (RBAC)"]
     end
 
-    subgraph Bronze["Camada Bronze (Raw Ingestion)"]
-        b_tx["bronze.transactions<br/>(Incremental / Merge)"]
-        b_cust["bronze.customers"]
-        b_fran["bronze.franchises"]
-        b_supp["bronze.suppliers"]
-        b_rev["bronze.reviews"]
+    subgraph DABs["Camada 2: Aplicação & Workflows (DABs)"]
+        dab_job["Databricks Job (dbt-bundle-test_job)"]
+        dab_dash["Dashboard AI/BI (bakehouse_overview)"]
+        dab_app["Databricks App (mcp-gold-analytics)"]
     end
 
-    subgraph Silver["Camada Silver (Cleaned & Conformed)"]
-        s_tx["silver.transactions<br/>(Incremental / Merge)"]
-        s_cust["silver.customers"]
-        s_fran["silver.franchises"]
-        s_rev["silver.reviews_sentiment<br/>(Incremental + ai_analyze_sentiment)"]
+    subgraph DBT["Camada 3: Transformação de Dados (dbt)"]
+        dbt_bronze["Bronze: Raw Ingestion (Incremental)"]
+        dbt_silver["Silver: Cleaned & Enriched (Incremental + AI)"]
+        dbt_gold["Gold: BI Ready Marts"]
     end
 
-    subgraph Gold["Camada Gold (Marts de BI)"]
-        g_daily["gold.daily_sales_by_franchise<br/>(Incremental / Merge)"]
-        g_prod["gold.sales_by_product"]
-        g_perf["gold.franchise_performance"]
-        g_country["gold.sales_by_country"]
-        g_cust["gold.top_customers"]
-        g_sent["gold.sentiment_by_franchise"]
+    subgraph MCP["Camada 4: AI & Servidor MCP (FastMCP + Guardrails)"]
+        mcp_in["Filtro de Entrada (Prompt Injection + Presidio PII)"]
+        mcp_tools["Tools FastMCP (get_daily_sales, get_sales_by_product, etc.)"]
+        mcp_out["Filtro de Saída (Sanitização Residual PII)"]
     end
 
-    subgraph BI["Camada de Visualização"]
-        dash["Dashboard AI/BI (Lakeview)<br/>Bakehouse Overview"]
-    end
-
-    bakehouse --> b_tx & b_cust & b_fran & b_supp & b_rev
-    b_tx --> s_tx
-    b_cust --> s_cust
-    b_fran --> s_fran
-    b_rev --> s_rev
-
-    s_tx & s_fran & s_cust --> g_daily & g_prod & g_perf & g_country & g_cust
-    s_rev & s_fran --> g_sent
-
-    g_daily & g_prod & g_perf & g_country & g_sent & s_tx --> dash
+    tf_cat --> tf_sch --> tf_grants
+    tf_wh --> dab_dash & mcp_tools
+    dab_job --> DBT
+    dab_app --> MCP
+    mcp_in --> mcp_tools --> mcp_out
 ```
 
 ---
 
-### 2. Tomada de Decisão do Tipo de Execução
-
-```mermaid
-flowchart TD
-    Start([Novo Disparo de Carga]) --> CheckType{Qual o objetivo da execução?}
-    
-    CheckType -- "Rotina diária regular" --> Inc[Carga Incremental Padrão]
-    CheckType -- "Regra de negócio alterada / Refatoração" --> Full[Reprocessamento Total - Full Refresh]
-    CheckType -- "Re-ingestão de período específico" --> Backfill[Reprocessamento Parcial - Backfill]
-
-    Inc --> CmdInc["databricks bundle run dbt-bundle-test_job -t dev --profile &lt;PROFILE&gt;"]
-    Full --> CmdFull["databricks bundle run dbt-bundle-test_job -t dev --profile &lt;PROFILE&gt;<br/>--params '{&quot;dbt_flags&quot;: &quot;--full-refresh&quot;}'"]
-    Backfill --> CmdBackfill["databricks bundle run dbt-bundle-test_job -t dev --profile &lt;PROFILE&gt;<br/>--params '{&quot;start_date&quot;: &quot;YYYY-MM-DD&quot;}'"]
-
-    CmdInc --> RunDbt1["Processa apenas registros novos desde o último timestamp em {{ this }}"]
-    CmdFull --> RunDbt2["Ignora {{ is_incremental() }} e recria tabelas do zero"]
-    CmdBackfill --> RunDbt3["Filtra e recompõe dados a partir da start_date informada"]
-
-    RunDbt1 & RunDbt2 & RunDbt3 --> RunTests["Executa dbt test (50+ verificações)"]
-    RunTests --> Finish([Atualização concluída no Unity Catalog])
-```
-
----
-
-### 3. Workflow de Implantação (Deployment Flow)
+### 2. Fluxo de Execução Segura do MCP Server
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Dev as Desenvolvedor / CI-CD
-    participant DABs as Databricks CLI (DABs)
-    participant UC as Unity Catalog (bakehouse_dev / bakehouse_prod)
-    participant Job as Databricks Workflows (Job)
-    participant Dash as Dashboard AI/BI (Lakeview)
+    actor Client as Agente / Cliente MCP
+    participant GuardIn as Guardrails de Entrada (Regex + Presidio)
+    participant FastMCP as Servidor FastMCP (Databricks App)
+    participant UC as Databricks SQL Warehouse (Gold Layer)
+    participant GuardOut as Guardrails de Saída (Presidio PII)
 
-    Dev->>DABs: databricks bundle validate -t dev --profile <PROFILE>
-    DABs-->>Dev: Validation OK!
-    Dev->>DABs: databricks bundle deploy -t dev --profile <PROFILE>
-    DABs->>UC: Garante que os arquivos do dbt estejam sincronizados
-    DABs->>Job: Atualiza definição da Task e parâmetros (dbt_flags, start_date)
-    DABs->>Dash: Atualiza especificação do Dashboard AI/BI (bakehouse.lvdash.json)
-    DABs-->>Dev: Deployment complete!
+    Client->>GuardIn: Chamada de Tool MCP + Parâmetros
+    GuardIn->>GuardIn: Valida Prompt Injection & Anonymiza PII no Prompt
+    GuardIn->>FastMCP: Encaminha parâmetros limpos
+    FastMCP->>UC: Consulta SQL Parametrizada (bakehouse_<env>.gold.*)
+    UC-->>FastMCP: Retorna Dataset Agregado
+    FastMCP->>GuardOut: Envia resultado bruto em texto
+    GuardOut->>GuardOut: Mascara PII residual no texto
+    GuardOut-->>Client: Resposta final segura
 ```
+
+---
+
+### 3. Workflow de CI/CD e Promoção de Ambientes
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Desenvolvedor
+    participant PR_Dev as PR para 'develop'
+    participant GH_Dev as GitHub Actions (Pipeline DEV)
+    participant PR_Prod as PR de 'develop' -> 'master'
+    participant GH_Prod as GitHub Actions (Pipeline PROD)
+    participant Databricks as Databricks Workspace
+
+    Dev->>PR_Dev: Abre Pull Request apontando para 'develop'
+    PR_Dev->>GH_Dev: Dispara Terraform Plan (dev) + DABs Validate (dev)
+    Dev->>PR_Dev: Merge no PR
+    GH_Dev->>Databricks: Dispara Terraform Apply (inventories/dev) + DABs Deploy (dev)
+
+    Dev->>PR_Prod: Abre Pull Request de 'develop' para 'master'
+    PR_Prod->>GH_Prod: Dispara Terraform Plan (prod) + DABs Validate (prod)
+    Dev->>PR_Prod: Merge no PR
+    GH_Prod->>Databricks: Dispara Terraform Apply (inventories/prod) + DABs Deploy (prod)
+```
+
+---
+
+## 📂 Estrutura do Projeto (Terraform + DABs + MCP Server)
+
+```text
+dbt-bundle-test/
+├── apps/
+│   └── mcp-server/               # Servidor MCP em Python (FastMCP)
+│       ├── app.py                # Implementação das Tools + Guardrails (Presidio & Regex)
+│       └── requirements.txt      # Dependências (fastmcp, databricks-sql-connector, presidio, etc.)
+├── resources/
+│   ├── dbt-bundle-test.job.yml   # Definição do Databricks Job (dbt)
+│   └── mcp_server_app.yml        # Definição do Databricks App (MCP Server)
+├── terraform/
+│   ├── modules/
+│   │   └── platform/             # Módulo base (Catálogo, Schemas, Grants, SQL Warehouse)
+│   └── inventories/
+│       ├── dev/                  # Inventário de Desenvolvimento (bakehouse_dev)
+│       └── prod/                 # Inventário de Produção (bakehouse_prod)
+├── databricks.yml                # Configuração do DABs Bundle
+└── .github/
+    └── workflows/
+        └── databricks-ci-cd.yml # Pipeline de CI/CD automatizada
+```
+
+---
+
+## 🛡️ Guardrails de Segurança do MCP Server
+
+| Camada | Tecnologia | Função de Proteção |
+| :--- | :--- | :--- |
+| **Entrada (Prompt Injection)** | **Regex Pattern Engine** | Detecta e bloqueia tentativas de *override* de instruções de sistema, listagem de schemas internos e comandos destrutivos. |
+| **Entrada (PII)** | **Microsoft Presidio Analyzer + Anonymizer** | Detecta e anonimiza CPFs, telefones, cartões de crédito e emails recebidos nos prompts dos usuários antes de processar. |
+| **Execução de Queries** | **Databricks SQL Connector (Prepared Statements)** | Executa apenas queries SQL pré-definidas e parametrizadas com *bind variables*, eliminando qualquer risco de SQL Injection. |
+| **Dados Origem** | **Unity Catalog (Camada Gold)** | Acesso restrito a tabelas agregadas (`gold.*`) via Service Principal com privilégios mínimos de leitura (`SELECT`). |
+| **Saída (PII Residual)** | **Microsoft Presidio Anonymizer** | Intercepta as respostas das consultas antes de entregar ao cliente MCP para garantir que nenhum dado pessoal sensível seja exposto. |
 
 ---
 
 ## 🛠️ Guia Prático de Comandos ("How-To")
 
-### 1. Autenticação e Configuração
+### 1. Provisionamento de Infraestrutura via Terraform
 
-Garantir que a CLI do Databricks está autenticada com o perfil correto antes de qualquer operação.
-
+#### Ambiente de Desenvolvimento (`dev`):
 ```bash
-# Listar perfis de autenticação disponíveis
-databricks auth profiles
+cd terraform/inventories/dev
+terraform init
+terraform plan
+terraform apply
+```
 
-# Testar conexão do perfil ativo
-databricks current-user me --profile <PROFILE>
+#### Ambiente de Produção (`prod`):
+```bash
+cd terraform/inventories/prod
+terraform init
+terraform plan
+terraform apply
 ```
 
 ---
 
-### 2. Validação e Deploy do Bundle (DABs)
+### 2. Deploy da Aplicação via DABs (Databricks Asset Bundles)
 
-Comandos para validar e publicar recursos (Jobs, Dashboards, scripts dbt) nos ambientes configurados (`dev` e `prod`).
+O DABs realiza o deploy unificado dos Jobs dbt, Dashboards AI/BI e da **Databricks App do MCP Server**:
 
 ```bash
-# Validar sintaxe e integridade do arquivo databricks.yml
+# Validar sintaxe dos recursos no ambiente dev
 databricks bundle validate -t dev --profile <PROFILE>
 
-# Deploy completo no ambiente de Desenvolvimento (catálogo: bakehouse_dev)
+# Deploy completo em Desenvolvimento (Jobs, Dashboards e MCP App)
 databricks bundle deploy -t dev --profile <PROFILE>
 
-# Deploy completo no ambiente de Produção (catálogo: bakehouse_prod)
+# Deploy completo em Produção
 databricks bundle deploy -t prod --profile <PROFILE>
-
-# Deploy forçado (sobrescreve rascunhos remotos do dashboard em caso de conflito)
-databricks bundle deploy -t dev --profile <PROFILE> --force
-
-# Deploy seletivo (atualiza apenas a definição do Job ou do Dashboard)
-databricks bundle deploy -t dev --profile <PROFILE> --select jobs.dbt-bundle-test_job
-databricks bundle deploy -t dev --profile <PROFILE> --select dashboards.bakehouse_overview
 ```
 
 ---
 
-### 3. Execução de Workflows e Reprocessamentos Dinâmicos
+### 3. Teste e Execução Local do MCP Server
 
-O job do projeto (`dbt-bundle-test_job`) suporta parâmetros dinâmicos para alternar entre cargas incrementais, reprocessamentos totais ou parciais.
-
-#### 3.1 Carga Incremental Padrão (Rotina Diária)
-Executa a esteira regular (`dbt deps` → `dbt seed` → `dbt run` incremental → `dbt test`).
+Você pode rodar o MCP Server localmente para testes e depuração:
 
 ```bash
+# 1. Instalar dependências
+pip install -r apps/mcp-server/requirements.txt
+
+# 2. Configurar variáveis de ambiente da workspace
+export DATABRICKS_HOST="https://dbc-2a51bbea-05c9.cloud.databricks.com"
+export DATABRICKS_HTTP_PATH="/sql/1.0/warehouses/34fe496b3eb8dd5d"
+export DATABRICKS_TOKEN="<SEU_TOKEN_PAT>"
+
+# 3. Iniciar o servidor MCP em modo SSE/Dev
+python apps/mcp-server/app.py
+```
+
+---
+
+### 4. Execução de Workflows dbt via DABs
+
+```bash
+# Carga Incremental Padrão
 databricks bundle run dbt-bundle-test_job -t dev --profile <PROFILE>
-```
 
-#### 3.2 Reprocessamento Total (Full Refresh)
-Ignora os blocos incrementais e recria todas as tabelas do zero. Útil quando regras de negócio ou tipos de dados são alterados no histórico.
-
-```bash
+# Reprocessamento Total (Full Refresh)
 databricks bundle run dbt-bundle-test_job -t dev --profile <PROFILE> --params '{"dbt_flags": "--full-refresh"}'
-```
 
-#### 3.3 Reprocessamento Parcial por Janela de Data (Backfill)
-Reprocessa apenas dados a partir de uma data específica (`YYYY-MM-DD`), preservando o histórico anterior.
-
-```bash
+# Backfill por Janela de Data
 databricks bundle run dbt-bundle-test_job -t dev --profile <PROFILE> --params '{"start_date": "2024-05-01"}'
-```
-
-#### 3.4 Reprocessamento Combinado
-Permite passar múltiplos parâmetros simultaneamente:
-
-```bash
-databricks bundle run dbt-bundle-test_job -t dev --profile <PROFILE> --params '{"dbt_flags": "--full-refresh", "start_date": "2024-05-01"}'
-```
-
----
-
-### 4. Execução Direta via dbt CLI (Desenvolvimento Local)
-
-Para execuções locais ou depuração ad-hoc diretamente pela CLI do dbt.
-
-```bash
-# Instalar dependências de pacotes dbt (dbt_utils)
-dbt deps --target=dev
-
-# Executar todas as tabelas (Modo Incremental)
-dbt run --target=dev --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold}"
-
-# Executar todas as tabelas (Full Refresh)
-dbt run --target=dev --full-refresh --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold}"
-
-# Executar apenas um modelo específico (ex: silver_transactions)
-dbt run --target=dev --select silver_transactions --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold}"
-
-# Executar backfill em um modelo específico
-dbt run --target=dev --select silver_transactions --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold, start_date: '2024-05-01'}"
-
-# Executar a suíte completa de testes de qualidade (50+ testes)
-dbt test --target=dev --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold}"
-
-# Executar apenas testes de um modelo específico
-dbt test --target=dev --select silver_transactions --vars "{medallion_catalog: bakehouse_dev, bronze_schema: bronze, silver_schema: silver, gold_schema: gold}"
-```
-
----
-
-### 5. Consultas de Validação e Auditoria SQL
-
-Consultas SQL ad-hoc para validar os dados materializados no Databricks SQL Warehouse.
-
-```bash
-# Verificar contagem de linhas em uma tabela da camada Gold
-databricks experimental aitools tools query "SELECT count(*) FROM bakehouse_dev.gold.daily_sales_by_franchise" --profile <PROFILE>
-
-# Conferir métricas consolidadas dos KPIs
-databricks experimental aitools tools query "SELECT round(sum(revenue),2) AS total_revenue, sum(orders) AS total_orders, round(sum(revenue)/sum(orders),2) AS avg_ticket FROM bakehouse_dev.gold.sales_by_country" --profile <PROFILE>
-```
-
----
-
-### 6. Monitoramento de Jobs
-
-Comandos para acompanhar o status e inspecionar execuções no Databricks.
-
-```bash
-# Listar as últimas execuções do Job
-databricks jobs list-runs --job-id 32076926523207 --profile <PROFILE> --limit 5
-
-# Detalhar o estado de uma execução específica pelo Run ID
-databricks jobs get-run <RUN_ID> --profile <PROFILE>
 ```
